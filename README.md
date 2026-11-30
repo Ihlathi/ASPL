@@ -1,102 +1,112 @@
-# AdvantageScope Modloader
+# AdvantageScope Plugin Loader
 
-A modular, non-forking modloader for [AdvantageScope](https://github.com/Mechanical-Advantage/AdvantageScope). Instead of maintaining a hard fork, this patches an official AdvantageScope installation to boot a lightweight loader shim first, exposing a bottom workspace switcher bar, a secure IPC bridge, and direct hooks into AdvantageScope's internal `MessagePort` channels.
+ASPL runs plugins inside an existing [AdvantageScope](https://github.com/Mechanical-Advantage/AdvantageScope) installation. ASPL adds no interface of its own. Plugins can supply main-process code, renderer code, and styles.
 
-## Repo Layout
+## Patch a copy on macOS
 
-```text
-ascope-modloader/
-├── loader/                  # Drop-in replacement for Contents/Resources/app/ (or resources/app/)
-│   ├── package.json
-│   ├── index.js             # Main-process bootstrap, mod scanner, MessagePort hook, UI injector
-│   └── mod-preload.js       # contextBridge IPC bridge (window.__ascopeBridge)
-├── mods/
-│   ├── rio-log-manager/     # Port of 619 RIO Log Manager (SFTP sync, storage monitor, 1-click open)
-│   └── example-mod/         # Minimal starter template for building new mods
-└── scripts/
-    └── patch-macos.sh       # Automated macOS dev patcher (fuses + shim + ad-hoc codesign)
-```
+1. Create a patched copy at a new destination. The script replaces anything at the destination path.
 
-## How It Works
+	```bash
+	./scripts/patch-macos.sh /Applications/AdvantageScope.app ~/Downloads/AdvantageScope-ModTest.app
+	```
 
-1. **Electron Fuse Bypass:** Official AdvantageScope builds ship as an `app.asar` archive with `OnlyLoadAppFromAsar` and `EnableEmbeddedAsarIntegrityValidation` enabled. Patching disables those two fuses (and ad-hoc re-signs on macOS).
-2. **Entrypoint Shim:** `app.asar` and `app.asar.unpacked` are renamed to `_app.asar` and `_app.asar.unpacked`, and `loader/` is placed at `Resources/app/`. Electron automatically boots `app/index.js` first.
-3. **MessagePort Interception:** Before requiring `_app.asar`, `loader/index.js` wraps `electron.MessageChannelMain` and `win.webContents.postMessage` to capture AdvantageScope's `port2` (`windowPorts[window.id]`). This lets mods send native AdvantageScope commands (like `"open-files"`) straight into the active window.
-4. **CSP-Safe UI & IPC:** `mod-preload.js` is registered via `session-created` to expose `ascope.invoke()` / `ascope.on()`. CSS is injected via `win.webContents.insertCSS()` (bypassing AdvantageScope's Content Security Policy), adding a bottom workspace switcher bar outside AdvantageScope's own DOM.
-5. **Chained Boot:** The loader sets `app.getAppPath = () => originalAsar` and calls `require(originalAsar)`, booting AdvantageScope normally.
+2. Launch the patched copy.
 
-## Quick Start (macOS)
+	```bash
+	~/Downloads/AdvantageScope-ModTest.app/Contents/MacOS/AdvantageScope
+	```
 
-1. Patch a copy of AdvantageScope:
-   ```bash
-   chmod +x scripts/patch-macos.sh
-   ./scripts/patch-macos.sh /Applications/AdvantageScope.app ~/Downloads/AdvantageScope-ModTest.app
-   ```
-2. Install the example mods into `~/.ascope-mods/`:
-   ```bash
-   mkdir -p ~/.ascope-mods
-   cp -R mods/example-mod ~/.ascope-mods/
-   cp -R mods/rio-log-manager ~/.ascope-mods/
-   cd ~/.ascope-mods/rio-log-manager && npm install
-   ```
-3. Launch the patched app:
-   ```bash
-   ~/Downloads/AdvantageScope-ModTest.app/Contents/MacOS/AdvantageScope
-   ```
-   Loader logs are written to `/tmp/ascope-mod.log`.
+ASPL creates `~/.aspl/plugins/` and resets `~/.aspl/aspl.log` at launch. The home path comes from `os.homedir()` on each platform.
 
-## Mod Authoring Guide
+## Plugin manifest
 
-Each mod lives in `~/.ascope-mods/<mod-id>/` with a `manifest.json`:
+Place each plugin in `~/.aspl/plugins/<plugin-id>/` with a `manifest.json` in the plugin directory.
 
 ```json
 {
-  "id": "my-mod",
-  "name": "My Mod",
-  "version": "0.1.0",
-  "main": "main.js",
-  "renderer": "renderer.js",
-  "styles": "styles.css"
+	"id": "my-plugin",
+	"version": "0.1.0",
+	"name": "My Plugin",
+	"dependencies": ["provider-plugin"],
+	"main": "main.js",
+	"renderer": "renderer.js",
+	"styles": ["base.css", "theme.css"],
+	"windows": ["hub.html"]
 }
 ```
 
-### Backend API (`main.js`)
-Export a function `module.exports = function (ctx) { ... }`. Available properties on `ctx`:
-
-| Property | Description |
+| Field | Value |
 | :--- | :--- |
-| `app`, `shell`, `dialog`, `BrowserWindow` | Electron main-process APIs |
-| `asarPath` | Absolute path to `_app.asar` |
-| `modDir` | Absolute path to this mod's directory |
-| `log(msg)` | Writes a prefixed line to `/tmp/ascope-mod.log` |
-| `handle(channel, fn)` | Registers an `ipcMain.handle("ascope-mod:" + channel, fn)` handler |
-| `send(channel, ...args)` | Broadcasts an event to all open windows (`ascope-mod:` prefix added automatically) |
-| `sendToApp(win, name, data)` | Posts `{ name, data }` directly to AdvantageScope's `hub.html` `MessagePort` |
+| `id` | Required unique plugin ID. |
+| `version` | Required version string. |
+| `name` | Optional display name for discovery logs. |
+| `dependencies` | Optional array of required plugin IDs. |
+| `main` | Optional path to a CommonJS main entry point. |
+| `renderer` | Optional path to a renderer script. |
+| `styles` | Optional CSS path or array of CSS paths. ASPL inserts styles in array order. |
+| `windows` | Optional array of page filenames. Defaults to `["hub.html"]` and applies to renderer scripts and styles. |
 
-#### Known AdvantageScope `MessagePort` Commands
-- `sendToApp(win, "open-files", { files: ["/path/to/log.wpilog"], merge: false })` — Loads log(s) into the active window (`merge: true` merges with the currently open log).
+Use nonblank strings and paths relative to the plugin directory. ASPL visits plugin IDs and each plugin's dependency IDs in lexicographic order. It loads the dependencies before the dependent plugin. It logs invalid manifests, duplicate IDs, missing dependencies, and cycles in `~/.aspl/aspl.log`. It skips invalid plugins and their transitive dependents.
 
-### Renderer API (`renderer.js`)
-Executed inside `hub.html` with `ascope` passed in as a parameter (and available on `window.ascope`):
+## Main API
 
-- `ascope.registerView({ id, title, render(rootEl) })` — Adds a button to the bottom workspace switcher bar and mounts a full-window pane.
-- `ascope.switchView(id)` — Switches active workspace (`"advantagescope"` returns to AdvantageScope).
-- `ascope.invoke(channel, ...args)` — Calls a backend `handle(channel, ...)` handler and returns a Promise.
-- `ascope.on(channel, callback)` — Listens for backend `send(channel, ...)` events; returns an unsubscribe function.
+Export a synchronous initialization function with `module.exports = (ctx) => { ... }` in the main entry point.
 
-### Styling (`styles.css`)
-Referenced via `"styles"` in `manifest.json`. Injected via `webContents.insertCSS()`, which bypasses AdvantageScope's CSP (do not inject `<style>` tags from JS).
+| Context property | Behavior |
+| :--- | :--- |
+| `app`, `shell`, `dialog`, `BrowserWindow` | Electron main-process APIs. |
+| `asarPath` | Absolute path to the original AdvantageScope archive, `_app.asar`. |
+| `modDir` | Absolute path to the plugin directory. |
+| `log(message)` | Append a line with the plugin ID to `~/.aspl/aspl.log`. |
+| `handle(channel, handler)` | Register an Electron IPC handler. The handler receives the event followed by the arguments. |
+| `send(channel, ...args)` | Broadcast an IPC event to all open windows. |
+| `sendToApp(win, name, data)` | Post `{ name, data }` to the window's AdvantageScope MessagePort. Returns `false` when no port is available. |
+| `provide(key, api)`, `use(key)` | Share and read API values among main entry points. |
 
-## AdvantageScope `_app.asar` Architecture Notes
+For example, `ctx.sendToApp(win, "open-files", { files: ["/path/to/log.wpilog"], merge: false })` opens a log in the specified window.
 
-Key bundles inside `_app.asar/bundles/`:
-- `main.js` — Electron main process (creates `MessageChannelMain`, sends `port1` to `hub.html`, stores `port2` in `windowPorts[win.id]`).
-- `preload.js` — Native AdvantageScope preload script.
-- `hub.js` — Main renderer UI (`www/hub.html`).
-- `hub$wpilogWorker.js`, `hub$csvWorker.js`, `hub$dsLogWorker.js`, `hub$rlogWorker.js`, `hub$roadRunnerWorker.js` — Isolated log-decoder workers.
+## Renderer API
+
+ASPL exposes `window.aspl` on each page with a matching renderer script or stylesheet. Renderer scripts also receive the API as the `aspl` parameter.
+
+| Member | Behavior |
+| :--- | :--- |
+| `version` | ASPL loader version. |
+| `invoke(channel, ...args)` | Call a main-process `handle` handler and return a promise. |
+| `on(channel, callback)` | Listen for messages from `send` and return an unsubscribe function. |
+| `provide(key, api)`, `use(key)` | Share and read API values among renderer scripts on the current page. |
+
+ASPL adds the `aspl:` IPC prefix. Pass the same channel name to each side without the prefix. The preload implementation exposes the bridge as `window.__asplBridge`.
+
+## Sharing plugin APIs
+
+A provider calls `provide("provider-plugin:api", api)` during initialization. A consumer lists `"provider-plugin"` in its manifest dependencies, then calls `use("provider-plugin:api")` to read the value. For renderer API sharing, both plugins must target the same page.
+
+Each page and the main process have separate registries. Keys must be nonblank strings. `provide` returns `false` and warns if the key is invalid, already registered, or paired with `undefined`. `use` returns `undefined` for an unavailable key.
+
+Use [the TypeScript declarations](types/aspl.d.ts) for `AsplManifest`, `AsplMainContext`, `AsplRendererApi`, and the `Window.aspl` global.
+
+## Run the tests
+
+```bash
+node --test
+```
+
+## AdvantageScope archive
+
+The patch script moves AdvantageScope's `app.asar` and `app.asar.unpacked` to `_app.asar` and `_app.asar.unpacked`. It installs `loader/` as Electron's `app/` entry point. ASPL sets `app.getAppPath()` to `_app.asar` and starts AdvantageScope.
+
+| Original bundle | Role |
+| :--- | :--- |
+| `main.js` | Creates the message channel, transfers `port1` to `hub.html`, and retains `port2` in `windowPorts[win.id]`. |
+| `preload.js` | AdvantageScope's preload script. |
+| `hub.js` | Renderer code for `www/hub.html`. |
+| `hub$wpilogWorker.js`, `hub$csvWorker.js`, `hub$dsLogWorker.js`, `hub$rlogWorker.js`, `hub$roadRunnerWorker.js` | Log decoder workers. |
+
+ASPL captures `port2` for `sendToApp` when AdvantageScope transfers `port1`.
 
 ## Roadmap
 
-- [ ] **Custom Log Decoders (MCAP):** Hook into AdvantageScope's file-open/worker dispatch pipeline to register `.mcap` decoders.
-- [ ] **Driver Station Mod:** Full-window workspace for FRC DS telemetry and joystick I/O.
-- [ ] **1-Click Rust Patcher:** Cross-platform standalone executable (macOS / Windows / Linux) to automate fuse flipping, `.asar` renaming, loader injection, and signing.
+- [ ] Custom log decoders for formats such as MCAP.
+- [ ] Driver Station plugin for FRC telemetry and joystick I/O.
+- [ ] Standalone Rust patcher for macOS, Windows, and Linux.

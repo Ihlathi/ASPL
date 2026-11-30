@@ -1,10 +1,10 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
-contextBridge.exposeInMainWorld("__ascopeBridge", {
-  invoke: (channel, ...args) => ipcRenderer.invoke("ascope-mod:" + channel, ...args),
+contextBridge.exposeInMainWorld("__asplBridge", {
+  invoke: (channel, ...args) => ipcRenderer.invoke("aspl:" + channel, ...args),
   on: (channel, cb) => {
     const listener = (_event, ...args) => cb(...args);
-    ipcRenderer.on("ascope-mod:" + channel, listener);
-    return () => ipcRenderer.removeListener("ascope-mod:" + channel, listener);
+    ipcRenderer.on("aspl:" + channel, listener);
+    return () => ipcRenderer.removeListener("aspl:" + channel, listener);
   }
 });
