@@ -93,7 +93,9 @@ function bootPlugins(plugins) {
 
     contents.on("did-finish-load", async () => {
       try {
-        const page = path.posix.basename(new URL(contents.getURL()).pathname);
+        const url = contents.getURL();
+        if (url === "about:blank" || !URL.canParse(url)) return;
+        const page = path.posix.basename(new URL(url).pathname);
         const matchingPlugins = plugins.filter((plugin) =>
           plugin.windows.includes(page) && (plugin.renderer || plugin.styles.length)
         );
@@ -101,13 +103,17 @@ function bootPlugins(plugins) {
 
         await contents.executeJavaScript(rendererRuntime);
         for (const plugin of matchingPlugins) {
-          for (const style of plugin.styles) {
-            await contents.insertCSS(fs.readFileSync(path.join(plugin.dir, style), "utf8"));
-          }
-          if (plugin.renderer) {
-            const code = fs.readFileSync(path.join(plugin.dir, plugin.renderer), "utf8");
-            await contents.executeJavaScript(`(function (aspl) {\n${code}\n})(window.aspl);`);
-            log(`Injected renderer for: ${plugin.id}`);
+          try {
+            for (const style of plugin.styles) {
+              await contents.insertCSS(fs.readFileSync(path.join(plugin.dir, style), "utf8"));
+            }
+            if (plugin.renderer) {
+              const code = fs.readFileSync(path.join(plugin.dir, plugin.renderer), "utf8");
+              await contents.executeJavaScript(`(function (aspl) {\n${code}\n})(window.aspl);`);
+              log(`Injected renderer for: ${plugin.id}`);
+            }
+          } catch (err) {
+            log(`[${plugin.id}] Renderer injection error: ${err.stack || err}`);
           }
         }
       } catch (err) {
@@ -144,7 +150,7 @@ function bootPlugins(plugins) {
         dialog,
         BrowserWindow,
         asarPath: originalAsar,
-        modDir: plugin.dir,
+        pluginDir: plugin.dir,
         log: (message) => log(`[${plugin.id}] ${message}`),
         handle: (channel, handler) => ipcMain.handle("aspl:" + channel, handler),
         send: sendToAllWindows,

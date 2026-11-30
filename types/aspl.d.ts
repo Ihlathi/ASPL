@@ -29,7 +29,7 @@ export interface AsplMainContext extends AsplApiRegistry {
   dialog: Dialog;
   BrowserWindow: typeof BrowserWindow;
   asarPath: string;
-  modDir: string;
+  pluginDir: string;
   log(message: string): void;
   handle<Args extends unknown[], Result>(
     channel: string,

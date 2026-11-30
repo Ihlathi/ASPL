@@ -108,7 +108,7 @@ test("main and renderer plugins share APIs in dependency order across window tar
     id: "consumer", version: "1", dependencies: ["provider"],
     main: "main.js", renderer: "renderer.js", windows: ["extra.html"]
   }, {
-    "main.js": "module.exports = (ctx) => { module.exports.result = ctx.use('provider').answer; };",
+    "main.js": "module.exports = (ctx) => { module.exports.result = ctx.use('provider').answer; module.exports.pluginDir = ctx.pluginDir; };",
     "renderer.js": "window.answer = aspl.use('provider').answer;"
   });
   install({
@@ -126,7 +126,9 @@ test("main and renderer plugins share APIs in dependency order across window tar
   install({ id: "broken", version: "1", dependencies: ["missing"] }, {});
   require("../loader");
 
-  assert.equal(require(path.join(consumer, "main.js")).result, 42);
+  const consumerMain = require(path.join(consumer, "main.js"));
+  assert.equal(consumerMain.result, 42);
+  assert.equal(consumerMain.pluginDir, consumer);
   const log = fs.readFileSync(path.join(home, ".aspl", "aspl.log"), "utf8");
   assert.match(log, /broken/);
   assert.match(log, /missing/);
@@ -147,4 +149,42 @@ test("main and renderer plugins share APIs in dependency order across window tar
   assert.deepEqual(hub.css, [...extra.css, "body { margin: 0; }"]);
   assert.deepEqual(other.window, {});
   assert.deepEqual(other.css, []);
+});
+
+test("renderer failures are logged per plugin and later plugins still inject", async (t) => {
+  const { home, install, openWindow } = fixture(t);
+  install({ id: "a-missing-style", version: "1", styles: "missing.css" }, {});
+  install({ id: "b-throws", version: "1", renderer: "renderer.js" }, {
+    "renderer.js": 'throw new Error("renderer failed");'
+  });
+  install({ id: "c-healthy", version: "1", renderer: "renderer.js" }, {
+    "renderer.js": "window.healthy = true;"
+  });
+  require("../loader");
+
+  const { win, window } = openWindow("file:///upstream/hub.html");
+  for (const onLoad of win.webContents.listeners("did-finish-load")) await onLoad();
+
+  const log = fs.readFileSync(path.join(home, ".aspl", "aspl.log"), "utf8");
+  assert.match(log, /\[a-missing-style\].*missing\.css/);
+  assert.match(log, /\[b-throws\][\s\S]*Error: renderer failed/);
+  assert.equal(window.healthy, true);
+});
+
+test("blank and invalid window URLs are ignored silently", async (t) => {
+  const { home, install, openWindow } = fixture(t);
+  install({ id: "plugin", version: "1", styles: "style.css", windows: ["blank"] }, {
+    "style.css": "body { color: red; }"
+  });
+  require("../loader");
+
+  const logPath = path.join(home, ".aspl", "aspl.log");
+  const before = fs.readFileSync(logPath, "utf8");
+  for (const url of ["", " ", "not a URL", "about:blank"]) {
+    const { win, window, css } = openWindow(url);
+    for (const onLoad of win.webContents.listeners("did-finish-load")) await onLoad();
+    assert.deepEqual(window, {});
+    assert.deepEqual(css, []);
+  }
+  assert.equal(fs.readFileSync(logPath, "utf8"), before);
 });

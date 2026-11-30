@@ -56,7 +56,7 @@ Export a synchronous initialization function with `module.exports = (ctx) => { .
 | :--- | :--- |
 | `app`, `shell`, `dialog`, `BrowserWindow` | Electron main-process APIs. |
 | `asarPath` | Absolute path to the original AdvantageScope archive, `_app.asar`. |
-| `modDir` | Absolute path to the plugin directory. |
+| `pluginDir` | Absolute path to the plugin directory. |
 | `log(message)` | Append a line with the plugin ID to `~/.aspl/aspl.log`. |
 | `handle(channel, handler)` | Register an Electron IPC handler. The handler receives the event followed by the arguments. |
 | `send(channel, ...args)` | Broadcast an IPC event to all open windows. |
@@ -68,6 +68,8 @@ For example, `ctx.sendToApp(win, "open-files", { files: ["/path/to/log.wpilog"],
 ## Renderer API
 
 ASPL exposes `window.aspl` on each page with a matching renderer script or stylesheet. Renderer scripts also receive the API as the `aspl` parameter.
+
+ASPL ignores blank or invalid page URLs. If a plugin stylesheet or renderer script fails, ASPL logs the error with the plugin ID and continues with the next plugin on that page.
 
 | Member | Behavior |
 | :--- | :--- |
