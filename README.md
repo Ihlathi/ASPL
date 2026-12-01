@@ -1,34 +1,73 @@
-# AdvantageScope Plugin Loader
+<div align="center">
+  <img src="assets/icon.png" width="112" alt="ASPL icon">
+  <h1>AdvantageScope Plugin Loader</h1>
+  <p>Native patcher and plugin runtime for AdvantageScope.</p>
+</div>
 
-ASPL runs plugins inside an existing [AdvantageScope](https://github.com/Mechanical-Advantage/AdvantageScope) installation. ASPL adds no interface of its own. Plugins can supply main-process code, renderer code, and styles.
+## About
 
-## Download & Run
+ASPL runs plugins inside an existing [AdvantageScope](https://github.com/Mechanical-Advantage/AdvantageScope) installation. The loader adds no interface of its own. Plugins can run code in the main process and renderer, inject styles, and communicate over Electron IPC.
 
-Open the [GitHub Releases page](https://github.com/Ihlathi/ASPL/releases) and download the patcher for your platform from **Assets**.
+The native patcher applies ASPL in one click when it finds a single AdvantageScope installation. It runs on macOS, Windows, and Linux.
 
-| Platform | Asset |
-| :--- | :--- |
+## Installation
+
+Download the asset for your platform from [GitHub Releases](https://github.com/Ihlathi/ASPL/releases).
+
+| Platform | Release asset |
+| --- | --- |
 | macOS (Apple Silicon and Intel) | `aspl-patcher-macos-universal.zip` |
 | Windows x64 | `aspl-patcher-windows-x64.exe` |
 | Linux x64 | `aspl-patcher-linux-x64.tar.gz` |
 | Linux ARM64 | `aspl-patcher-linux-arm64.tar.gz` |
 
-On macOS, unzip the download and open **ASPL Patcher.app**. If macOS blocks the first launch, go to **System Settings** → **Privacy & Security** and click **Open Anyway**. Confirm when prompted.
+- **macOS.** Unzip the download and open **ASPL Patcher.app**. If macOS blocks the first launch, open **System Settings**, select **Privacy & Security**, and click **Open Anyway**. Confirm when prompted.
+- **Windows.** Close AdvantageScope, then open the downloaded executable.
+- **Linux.** Run the patcher in a desktop session. The release targets Ubuntu 24.04 and needs Zenity for message dialogs, a desktop portal backend for the file picker, and OpenGL for the installation selector. Extract the archive for your architecture and run the executable. For Linux x64, use these commands in the download directory.
 
-On Windows, open the downloaded executable.
+  ```bash
+  tar -xzf aspl-patcher-linux-x64.tar.gz
+  ./aspl-patcher
+  ```
 
-On Linux, extract the archive for your architecture and run `./aspl-patcher` from the extraction directory. For Linux x64, run these commands in the download directory.
+If the patcher finds several installs, choose the ones to patch and click **Patch Selected**. If it finds none, select the AdvantageScope `.app` bundle on macOS or the installation directory on Windows or Linux. If AdvantageScope was open during patching on macOS or Linux, restart it.
 
-```bash
-tar -xzf aspl-patcher-linux-x64.tar.gz
-./aspl-patcher
+At launch, the loader creates `~/.aspl/plugins/` and resets `~/.aspl/aspl.log`. ASPL resolves `~` with Node's `os.homedir()` on each platform. Give each plugin its own directory with a `manifest.json` and the files it declares.
+
+```text
+~/.aspl/
+├── aspl.log
+└── plugins/
+    └── my-plugin/
+        ├── manifest.json
+        ├── main.js
+        ├── renderer.js
+        ├── base.css
+        └── theme.css
 ```
 
-The Linux build targets Ubuntu 24.04. Run it in a desktop session with Zenity installed for message dialogs.
+## Building from Source
 
-## Patch a copy on macOS
+Install Node.js 22 or later and stable Rust 1.92 or later.
 
-1. Create a patched copy at a new destination. The script replaces anything at the destination path.
+- **Windows.** Use the MSVC Rust toolchain with the Visual Studio C++ Build Tools and Windows SDK. The build uses the SDK resource compiler to embed `assets/icon.ico`.
+- **Ubuntu.** Install `libwayland-dev`, `libxkbcommon-dev`, and `libgl1-mesa-dev` to build the patcher. For runtime dependencies, see [Installation](#installation).
+
+Run the tests and build the executable from the repository root.
+
+```bash
+node --test
+(cd patcher && cargo test --locked)
+(cd patcher && cargo build --release --locked --bin aspl-patcher)
+```
+
+Run `patcher/target/release/aspl-patcher` on macOS or Linux. On Windows, run `patcher/target/release/aspl-patcher.exe`.
+
+### Patch a local copy on macOS
+
+The development script copies AdvantageScope and patches the copy. It replaces anything at the destination path, so choose a dedicated path.
+
+1. Create the patched copy.
 
 	```bash
 	./scripts/patch-macos.sh /Applications/AdvantageScope.app ~/Downloads/AdvantageScope-ModTest.app
@@ -40,11 +79,37 @@ The Linux build targets Ubuntu 24.04. Run it in a desktop session with Zenity in
 	~/Downloads/AdvantageScope-ModTest.app/Contents/MacOS/AdvantageScope
 	```
 
-ASPL creates `~/.aspl/plugins/` and resets `~/.aspl/aspl.log` at launch. The home path comes from `os.homedir()` on each platform.
+## How It Works
 
-## Plugin manifest
+1. **Electron fuses.** The patcher turns off ASAR integrity validation and ASAR-only loading in each Electron V1 fuse wire so Electron can use the loader's unpacked entry point.
+2. **ASAR shim.** The patcher renames the original `app.asar` and its unpacked directory, if present, to `_app.asar` and `_app.asar.unpacked`. It installs the embedded loader as `app/` in the resources directory. If only `_app.asar` exists, the patcher reuses it. The loader sets `app.getAppPath()` to the original archive and starts AdvantageScope.
+3. **Plugin resolution.** The loader reads manifests and visits plugin IDs and dependency IDs in lexicographic order. Dependencies load before their consumers. The loader logs invalid manifests, duplicate IDs, missing dependencies, and cycles. It skips invalid plugins and their transitive dependents. Plugins can share APIs within the main process or within the same renderer page.
+4. **MessagePort interception.** AdvantageScope's `main.js` creates a message channel, transfers `port1` to `hub.html`, and retains `port2` in `windowPorts[win.id]`. ASPL captures `port2` for `sendToApp` when AdvantageScope transfers `port1`. The original archive still supplies `preload.js`, the `hub.js` renderer for `www/hub.html`, and the log decoder workers (`hub$wpilogWorker.js`, `hub$csvWorker.js`, `hub$dsLogWorker.js`, `hub$rlogWorker.js`, and `hub$roadRunnerWorker.js`).
 
-Place each plugin in `~/.aspl/plugins/<plugin-id>/` with a `manifest.json` in the plugin directory.
+<details>
+<summary>Rust patcher library</summary>
+
+Add `patcher/` as a Cargo path dependency named `aspl-patcher`. Call `aspl_patcher::patch(install_path)` with a local AdvantageScope installation. The library resolves paths inside the supplied installation.
+
+`discover_installations()` scans standard application and WPILib directories. `discover_in_roots(&roots)` checks custom locations. Both return validated installs sorted by canonical path with aliases removed. `validate_install(path)` checks a specific directory or bundle. Its `already_patched` field is true when `_app.asar` exists and `app.asar` is absent.
+
+Call `check_running_policy()` before patching. It returns `ProcessStatus::BlockPatching` when AdvantageScope is running on Windows, `ProcessStatus::WarnRestart` when it is running on macOS or Linux, and `ProcessStatus::NotRunning` when it is closed. Use `is_advantagescope_running()` for a boolean result. Both checks return an I/O error if process enumeration fails. The caller decides whether to call `patch`.
+
+| Install | Electron binary | Resources |
+| --- | --- | --- |
+| macOS `.app` | `Contents/Frameworks/Electron Framework.framework/Versions/A/Electron Framework` | `Contents/Resources` |
+| Windows directory | `AdvantageScope.exe` or `AdvantageScope (WPILib).exe` | `resources` |
+| Linux directory | `advantagescope`, `advantagescope-wpilib`, `electron`, or a unique top-level executable with the Electron fuse sentinel | `resources` |
+
+On macOS, the patcher stages and ad-hoc signs a copy of the app, then exchanges it with the original bundle. The parent directory needs room for the copy and permission to exchange the bundles. `patch_with_signer` accepts a custom `Signer` for the staged copy.
+
+When a patch fails, match on the boxed `PatchFailure` with `error.cause.as_ref()`. `PatchError::rollback` reports whether the patcher restored the install. Incomplete recovery reports failed operations and the workspace with any remaining backups. A committed patch can return a cleanup warning with the path that still needs removal. Use one patcher or updater at a time. After an interruption, inspect the retained `.aspl-transaction` workspace before retrying.
+
+</details>
+
+## Plugin Authoring
+
+Save `manifest.json` in the plugin directory. The following example declares a plugin that depends on a separate plugin with the ID `provider-plugin`.
 
 ```json
 {
@@ -59,149 +124,63 @@ Place each plugin in `~/.aspl/plugins/<plugin-id>/` with a `manifest.json` in th
 }
 ```
 
-| Field | Value |
-| :--- | :--- |
-| `id` | Required unique plugin ID. |
-| `version` | Required version string. |
-| `name` | Optional display name for discovery logs. |
-| `dependencies` | Optional array of required plugin IDs. |
-| `main` | Optional path to a CommonJS main entry point. |
-| `renderer` | Optional path to a renderer script. |
-| `styles` | Optional CSS path or array of CSS paths. ASPL inserts styles in array order. |
-| `windows` | Optional array of page filenames. Defaults to `["hub.html"]` and applies to renderer scripts and styles. |
+Only `id` and `version` are required. Use a unique ID, nonblank strings, and paths relative to the plugin directory. The optional `name` appears in discovery logs. `dependencies` lists required plugin IDs. `styles` accepts a CSS path or an array of CSS paths and preserves their order. `windows` lists the page filenames for renderer scripts and styles and defaults to `["hub.html"]`.
 
-Use nonblank strings and paths relative to the plugin directory. ASPL visits plugin IDs and each plugin's dependency IDs in lexicographic order. It loads the dependencies before the dependent plugin. It logs invalid manifests, duplicate IDs, missing dependencies, and cycles in `~/.aspl/aspl.log`. It skips invalid plugins and their transitive dependents.
+### Main API
 
-## Main API
+Export a synchronous CommonJS function with `module.exports = (ctx) => { ... }`.
 
-Export a synchronous initialization function with `module.exports = (ctx) => { ... }` in the main entry point.
-
-| Context property | Behavior |
-| :--- | :--- |
+| Context member | Behavior |
+| --- | --- |
 | `app`, `shell`, `dialog`, `BrowserWindow` | Electron main-process APIs. |
-| `asarPath` | Absolute path to the original AdvantageScope archive, `_app.asar`. |
-| `pluginDir` | Absolute path to the plugin directory. |
-| `log(message)` | Append a line with the plugin ID to `~/.aspl/aspl.log`. |
-| `handle(channel, handler)` | Register an Electron IPC handler. The handler receives the event followed by the arguments. |
-| `send(channel, ...args)` | Broadcast an IPC event to all open windows. |
-| `sendToApp(win, name, data)` | Post `{ name, data }` to the window's AdvantageScope MessagePort. Returns `false` when no port is available. |
-| `provide(key, api)`, `use(key)` | Share and read API values among main entry points. |
+| `asarPath`, `pluginDir` | Absolute paths to `_app.asar` and the plugin directory. |
+| `log(message)` | Append a line tagged with the plugin ID to `~/.aspl/aspl.log`. |
+| `handle(channel, handler)` | Register an IPC handler that receives the Electron event followed by the arguments. |
+| `send(channel, ...args)` | Broadcast an IPC event to open windows. |
+| `sendToApp(win, name, data)` | Post `{ name, data }` to the window's AdvantageScope MessagePort. Return `false` if no port is available. |
+| `provide(key, api)`, `use(key)` | Share API values with other main entry points. |
 
 For example, `ctx.sendToApp(win, "open-files", { files: ["/path/to/log.wpilog"], merge: false })` opens a log in the specified window.
 
-## Renderer API
+### Renderer API
 
-ASPL exposes `window.aspl` on each page with a matching renderer script or stylesheet. Renderer scripts also receive the API as the `aspl` parameter.
+ASPL exposes `window.aspl` on pages with matching renderer scripts or styles. Renderer scripts also receive it as the `aspl` parameter. ASPL skips blank or invalid page URLs. If a stylesheet or script fails, the loader logs the plugin ID and continues with the next plugin on that page.
 
-ASPL ignores blank or invalid page URLs. If a plugin stylesheet or renderer script fails, ASPL logs the error with the plugin ID and continues with the next plugin on that page.
-
-| Member | Behavior |
-| :--- | :--- |
+| API member | Behavior |
+| --- | --- |
 | `version` | ASPL loader version. |
 | `invoke(channel, ...args)` | Call a main-process `handle` handler and return a promise. |
 | `on(channel, callback)` | Listen for messages from `send` and return an unsubscribe function. |
-| `provide(key, api)`, `use(key)` | Share and read API values among renderer scripts on the current page. |
+| `provide(key, api)`, `use(key)` | Share API values with scripts on the current page. |
 
-ASPL adds the `aspl:` IPC prefix. Pass the same channel name to each side without the prefix. The preload implementation exposes the bridge as `window.__asplBridge`.
+Use the same channel name on each side. The preload bridge at `window.__asplBridge` handles the `aspl:` IPC prefix.
 
-## Sharing plugin APIs
+### Sharing APIs
 
-A provider calls `provide("provider-plugin:api", api)` during initialization. A consumer lists `"provider-plugin"` in its manifest dependencies, then calls `use("provider-plugin:api")` to read the value. For renderer API sharing, both plugins must target the same page.
+A provider calls `provide("provider-plugin:api", api)` during initialization. A consumer declares `provider-plugin` as a dependency and calls `use("provider-plugin:api")`. The main process and each renderer page have separate registries, so renderer plugins must target the same page to share APIs. `provide` returns `false` and warns for invalid or duplicate keys and for `undefined` values. `use` returns `undefined` for an unavailable key.
 
-Each page and the main process have separate registries. Keys must be nonblank strings. `provide` returns `false` and warns if the key is invalid, already registered, or paired with `undefined`. `use` returns `undefined` for an unavailable key.
+See the definitions for `AsplManifest`, `AsplMainContext`, `AsplRendererApi`, and `Window.aspl` in the [TypeScript declarations](types/aspl.d.ts).
 
-Use [the TypeScript declarations](types/aspl.d.ts) for `AsplManifest`, `AsplMainContext`, `AsplRendererApi`, and the `Window.aspl` global.
+## Repository Structure
 
-## Run the standalone patcher
-
-Install Rust 1.92 or later. On Linux, install Zenity and a desktop portal
-backend that provides the file picker. The selector requires OpenGL.
-
-Build the executable from the repository root.
-
-```bash
-(cd patcher && cargo build --release --locked --bin aspl-patcher)
+```text
+.github/workflows/  CI and release packaging
+assets/             Application icon artwork
+loader/             Electron entry point, preload, and plugin resolution
+patcher/            Rust patching library and native executable
+scripts/            macOS development patch script
+test/               Loader tests
+types/              TypeScript declarations for plugins
 ```
 
-Run `patcher/target/release/aspl-patcher` on macOS or Linux. On Windows, run
-`patcher/target/release/aspl-patcher.exe`.
-
-Close AdvantageScope before patching on Windows. On macOS and Linux, restart
-AdvantageScope after patching if it was open.
-
-The patcher applies ASPL immediately when it finds one installation. If it finds
-several, choose the installations and select **Patch Selected**. If it finds
-none, select the AdvantageScope `.app` bundle on macOS or the installation
-directory on Windows or Linux when prompted.
-
-## Rust patcher library
-
-Add `patcher/` as a Cargo path dependency named `aspl-patcher`. Call
-`aspl_patcher::patch(install_path)` with an existing AdvantageScope install.
-The library resolves paths inside the supplied install.
-
-`discover_installations()` scans standard application and WPILib directories on
-macOS, Windows, and Linux. `discover_in_roots(&roots)` checks custom locations. Both
-return validated installs sorted by canonical path, with aliases removed.
-`validate_install(path)` checks a selected directory or bundle directly. Its
-`already_patched` field is true when `_app.asar` exists and `app.asar` is absent.
-
-Call `check_running_policy()` before patching. It returns
-`ProcessStatus::BlockPatching` when AdvantageScope is running on Windows,
-`ProcessStatus::WarnRestart` when it is running on macOS or Linux, and
-`ProcessStatus::NotRunning` when it is closed. Use `is_advantagescope_running()`
-for a boolean process check. Both functions return an I/O error if process
-enumeration fails. These checks leave the decision to call `patch` to you.
-
-| Install | Electron binary | Resources |
-| :--- | :--- | :--- |
-| macOS `.app` | `Contents/Frameworks/Electron Framework.framework/Versions/A/Electron Framework` | `Contents/Resources` |
-| Windows directory | `AdvantageScope.exe` or `AdvantageScope (WPILib).exe` | `resources` |
-| Linux directory | `advantagescope`, `advantagescope-wpilib`, `electron`, or a unique top-level executable with the Electron fuse sentinel | `resources` |
-
-The library disables the ASAR integrity and ASAR-only loading fuses in every
-Electron V1 wire. When `app.asar` exists, it replaces `_app.asar` and any
-underscored unpacked files with the current archive and its unpacked directory.
-When only `_app.asar` exists, the library reuses it. Each run writes the embedded
-loader into the resources directory as `app/`.
-
-On macOS, the patcher stages and ad-hoc signs a copy of the app, then exchanges it
-with the original bundle. The parent directory needs space for the copy and
-permission to exchange the bundles. `patch_with_signer` accepts a custom
-`Signer` for the staged bundle.
-
-When a patch fails, use `error.cause.as_ref()` to match on the boxed
-`PatchFailure`. The `PatchError::rollback` field reports whether the patcher
-restored the installation. If recovery is incomplete, the error lists the failed
-operations and the workspace that contains any remaining backups. A committed
-patch can return a cleanup warning with the path that still needs removal.
-Use one patcher or updater at a time. If the process is interrupted, inspect
-the retained `.aspl-transaction` workspace before retrying.
-
-## Run the tests
-
-```bash
-node --test
-(cd patcher && cargo test)
-```
-
-## AdvantageScope archive
-
-The patch script moves AdvantageScope's `app.asar` and `app.asar.unpacked` to `_app.asar` and `_app.asar.unpacked`. It installs `loader/` as Electron's `app/` entry point. ASPL sets `app.getAppPath()` to `_app.asar` and starts AdvantageScope.
-
-| Original bundle | Role |
-| :--- | :--- |
-| `main.js` | Creates the message channel, transfers `port1` to `hub.html`, and retains `port2` in `windowPorts[win.id]`. |
-| `preload.js` | AdvantageScope's preload script. |
-| `hub.js` | Renderer code for `www/hub.html`. |
-| `hub$wpilogWorker.js`, `hub$csvWorker.js`, `hub$dsLogWorker.js`, `hub$rlogWorker.js`, `hub$roadRunnerWorker.js` | Log decoder workers. |
-
-ASPL captures `port2` for `sendToApp` when AdvantageScope transfers `port1`.
+List the tracked files in these directories with `git ls-files .github/workflows assets loader patcher scripts test types`.
 
 ## Roadmap
 
-- [ ] Custom log decoders for formats such as MCAP.
-- [ ] Driver Station plugin for FRC telemetry and joystick I/O.
+- [x] Main-process plugins, renderer scripts, styles, and shared plugin APIs.
 - [x] Rust patching library for macOS, Windows, and Linux.
 - [x] AdvantageScope install discovery and running-process detection.
-- [x] Standalone patcher interface.
+- [x] Native patcher and release packaging for all three platforms.
+- [x] ASPL application icons for macOS and Windows releases.
+- [ ] Custom log decoders for formats such as MCAP.
+- [ ] Driver Station plugin for FRC telemetry and joystick I/O.
