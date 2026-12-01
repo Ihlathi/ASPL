@@ -69,6 +69,9 @@ jobs:
           - runner: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
             asset: aspl-patcher-linux-x64
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            asset: aspl-patcher-linux-arm64
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v6
@@ -128,4 +131,5 @@ jobs:
             aspl-patcher-macos-x64 \
             aspl-patcher-windows-x64.exe \
             aspl-patcher-linux-x64 \
+            aspl-patcher-linux-arm64 \
             --verify-tag --generate-notes --repo "$GITHUB_REPOSITORY"

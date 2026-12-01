@@ -12,6 +12,7 @@ Open the [GitHub Releases page](https://github.com/Ihlathi/ASPL/releases) and do
 | macOS Intel | `aspl-patcher-macos-x64` |
 | Windows x64 | `aspl-patcher-windows-x64.exe` |
 | Linux x64 | `aspl-patcher-linux-x64` |
+| Linux ARM64 | `aspl-patcher-linux-arm64` |
 
 On Windows, open the downloaded executable. On macOS or Linux, open a terminal in the download directory. Make the file executable with `chmod +x`, then run it. For example, on Linux x64:
 
