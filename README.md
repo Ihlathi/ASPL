@@ -88,6 +88,28 @@ Each page and the main process have separate registries. Keys must be nonblank s
 
 Use [the TypeScript declarations](types/aspl.d.ts) for `AsplManifest`, `AsplMainContext`, `AsplRendererApi`, and the `Window.aspl` global.
 
+## Run the standalone patcher
+
+Install Rust 1.92 or later. On Linux, install Zenity and a desktop portal
+backend that provides the file picker. The selector requires OpenGL.
+
+Build the executable from the repository root.
+
+```bash
+(cd patcher && cargo build --release --locked --bin aspl-patcher)
+```
+
+Run `patcher/target/release/aspl-patcher` on macOS or Linux. On Windows, run
+`patcher/target/release/aspl-patcher.exe`.
+
+Close AdvantageScope before patching on Windows. On macOS and Linux, restart
+AdvantageScope after patching if it was open.
+
+The patcher applies ASPL immediately when it finds one installation. If it finds
+several, choose the installations and select **Patch Selected**. If it finds
+none, select the AdvantageScope `.app` bundle on macOS or the installation
+directory on Windows or Linux when prompted.
+
 ## Rust patcher library
 
 Add `patcher/` as a Cargo path dependency named `aspl-patcher`. Call
@@ -157,4 +179,4 @@ ASPL captures `port2` for `sendToApp` when AdvantageScope transfers `port1`.
 - [ ] Driver Station plugin for FRC telemetry and joystick I/O.
 - [x] Rust patching library for macOS, Windows, and Linux.
 - [x] AdvantageScope install discovery and running-process detection.
-- [ ] Standalone patcher interface.
+- [x] Standalone patcher interface.

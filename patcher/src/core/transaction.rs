@@ -159,12 +159,15 @@ fn run(
         }
         Platform::Directory => layout.root.join(".aspl-transaction"),
     };
-    let mut workspace_dir = fs::DirBuilder::new();
+    let workspace_dir = fs::DirBuilder::new();
     #[cfg(unix)]
-    {
+    let workspace_dir = {
         use std::os::unix::fs::DirBuilderExt;
+
+        let mut workspace_dir = workspace_dir;
         workspace_dir.mode(0o700);
-    }
+        workspace_dir
+    };
     workspace_dir
         .create(&workspace)
         .map_err(|error| IoFailure::new("claim patch workspace", &workspace, error))?;
