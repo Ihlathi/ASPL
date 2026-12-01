@@ -166,8 +166,9 @@ with the original bundle. The parent directory needs space for the copy and
 permission to exchange the bundles. `patch_with_signer` accepts a custom
 `Signer` for the staged bundle.
 
-When a patch fails, `PatchError::rollback` reports whether the patcher restored
-the installation. If recovery is incomplete, the error lists the failed
+When a patch fails, use `error.cause.as_ref()` to match on the boxed
+`PatchFailure`. The `PatchError::rollback` field reports whether the patcher
+restored the installation. If recovery is incomplete, the error lists the failed
 operations and the workspace that contains any remaining backups. A committed
 patch can return a cleanup warning with the path that still needs removal.
 Use one patcher or updater at a time. If the process is interrupted, inspect

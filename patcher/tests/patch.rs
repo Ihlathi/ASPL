@@ -268,7 +268,7 @@ fn a_signer_that_changes_nested_files_then_fails_leaves_the_install_untouched() 
 
     assert!(matches!(error.rollback, Rollback::Restored));
     assert!(
-        matches!(error.cause, PatchFailure::Io(failure) if failure.source.kind() == io::ErrorKind::Other)
+        matches!(error.cause.as_ref(), PatchFailure::Io(failure) if failure.source.kind() == io::ErrorKind::Other)
     );
     assert_eq!(snapshot(&install.temp.0), before);
 }
