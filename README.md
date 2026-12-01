@@ -88,10 +88,41 @@ Each page and the main process have separate registries. Keys must be nonblank s
 
 Use [the TypeScript declarations](types/aspl.d.ts) for `AsplManifest`, `AsplMainContext`, `AsplRendererApi`, and the `Window.aspl` global.
 
+## Rust patcher library
+
+Add `patcher/` as a Cargo path dependency named `aspl-patcher`. Call
+`aspl_patcher::patch(install_path)` with an existing AdvantageScope install.
+The library resolves paths inside the supplied install.
+
+| Install | Electron binary | Resources |
+| :--- | :--- | :--- |
+| macOS `.app` | `Contents/Frameworks/Electron Framework.framework/Versions/A/Electron Framework` | `Contents/Resources` |
+| Windows directory | `AdvantageScope.exe` | `resources` |
+| Linux directory | `advantagescope`, `electron`, or a unique top-level executable with the Electron fuse sentinel | `resources` |
+
+The library disables the ASAR integrity and ASAR-only loading fuses in every
+Electron V1 wire. When `app.asar` exists, it replaces `_app.asar` and any
+underscored unpacked files with the current archive and its unpacked directory.
+When only `_app.asar` exists, the library reuses it. Each run writes the embedded
+loader into the resources directory as `app/`.
+
+On macOS, the patcher stages and ad-hoc signs a copy of the app, then exchanges it
+with the original bundle. The parent directory needs space for the copy and
+permission to exchange the bundles. `patch_with_signer` accepts a custom
+`Signer` for the staged bundle.
+
+When a patch fails, `PatchError::rollback` reports whether the patcher restored
+the installation. If recovery is incomplete, the error lists the failed
+operations and the workspace that contains any remaining backups. A committed
+patch can return a cleanup warning with the path that still needs removal.
+Use one patcher or updater at a time. If the process is interrupted, inspect
+the retained `.aspl-transaction` workspace before retrying.
+
 ## Run the tests
 
 ```bash
 node --test
+(cd patcher && cargo test)
 ```
 
 ## AdvantageScope archive
@@ -111,4 +142,5 @@ ASPL captures `port2` for `sendToApp` when AdvantageScope transfers `port1`.
 
 - [ ] Custom log decoders for formats such as MCAP.
 - [ ] Driver Station plugin for FRC telemetry and joystick I/O.
-- [ ] Standalone Rust patcher for macOS, Windows, and Linux.
+- [x] Rust patching library for macOS, Windows, and Linux.
+- [ ] Standalone patcher interface and install discovery.
