@@ -2,6 +2,27 @@
 
 ASPL runs plugins inside an existing [AdvantageScope](https://github.com/Mechanical-Advantage/AdvantageScope) installation. ASPL adds no interface of its own. Plugins can supply main-process code, renderer code, and styles.
 
+## Download & Run
+
+Open the [GitHub Releases page](https://github.com/Ihlathi/ASPL/releases) and download the patcher for your platform from **Assets**.
+
+| Platform | Asset |
+| :--- | :--- |
+| macOS Apple Silicon | `aspl-patcher-macos-arm64` |
+| macOS Intel | `aspl-patcher-macos-x64` |
+| Windows x64 | `aspl-patcher-windows-x64.exe` |
+| Linux x64 | `aspl-patcher-linux-x64` |
+| Linux ARM64 | `aspl-patcher-linux-arm64` |
+
+On Windows, open the downloaded executable. On macOS or Linux, open a terminal in the download directory. Make the file executable with `chmod +x`, then run it. For example, on Linux x64:
+
+```bash
+chmod +x aspl-patcher-linux-x64
+./aspl-patcher-linux-x64
+```
+
+The Linux build targets Ubuntu 24.04. Run it in a desktop session with Zenity installed for message dialogs.
+
 ## Patch a copy on macOS
 
 1. Create a patched copy at a new destination. The script replaces anything at the destination path.
@@ -146,8 +167,9 @@ with the original bundle. The parent directory needs space for the copy and
 permission to exchange the bundles. `patch_with_signer` accepts a custom
 `Signer` for the staged bundle.
 
-When a patch fails, `PatchError::rollback` reports whether the patcher restored
-the installation. If recovery is incomplete, the error lists the failed
+When a patch fails, use `error.cause.as_ref()` to match on the boxed
+`PatchFailure`. The `PatchError::rollback` field reports whether the patcher
+restored the installation. If recovery is incomplete, the error lists the failed
 operations and the workspace that contains any remaining backups. A committed
 patch can return a cleanup warning with the path that still needs removal.
 Use one patcher or updater at a time. If the process is interrupted, inspect

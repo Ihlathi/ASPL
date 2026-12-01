@@ -36,7 +36,7 @@ pub struct PatchOutcome {
 /// A patch that did not commit, with the state of recovery.
 #[derive(Debug)]
 pub struct PatchError {
-    pub cause: PatchFailure,
+    pub cause: Box<PatchFailure>,
     pub rollback: Rollback,
 }
 
@@ -99,7 +99,7 @@ impl From<IoFailure> for PatchFailure {
 
 impl fmt::Display for PatchError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match &self.cause {
+        match self.cause.as_ref() {
             PatchFailure::Io(failure) => failure.fmt(f)?,
             PatchFailure::Fuses { path, source } => {
                 write!(f, "patch fuses in {}: {source}", path.display())?
@@ -124,7 +124,7 @@ impl fmt::Display for PatchError {
 
 impl Error for PatchError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
-        match &self.cause {
+        match self.cause.as_ref() {
             PatchFailure::Io(failure) => Some(failure),
             PatchFailure::Fuses { source, .. } => Some(source),
         }
@@ -134,7 +134,7 @@ impl Error for PatchError {
 impl From<IoFailure> for PatchError {
     fn from(failure: IoFailure) -> Self {
         Self {
-            cause: failure.into(),
+            cause: Box::new(failure.into()),
             rollback: Rollback::Unneeded,
         }
     }
@@ -201,7 +201,10 @@ fn run(
                     failures,
                 }
             };
-            Err(PatchError { cause, rollback })
+            Err(PatchError {
+                cause: Box::new(cause),
+                rollback,
+            })
         }
     }
 }
@@ -524,7 +527,7 @@ mod tests {
             .unwrap_err();
 
             assert!(matches!(error.rollback, Rollback::Restored));
-            assert!(matches!(error.cause, PatchFailure::Io(failure)
+            assert!(matches!(error.cause.as_ref(), PatchFailure::Io(failure)
                 if failure.operation == "write loader asset"));
             assert_eq!(writes, 2);
             assert_eq!(install.snapshot(), before);

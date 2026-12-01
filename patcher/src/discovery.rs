@@ -94,8 +94,9 @@ fn default_roots() -> Vec<PathBuf> {
         roots.extend(env_path(name).map(|programs| programs.join("AdvantageScope")));
     }
     let public = env_path("PUBLIC").unwrap_or_else(|| {
-        let drive = std::env::var_os("SystemDrive").unwrap_or_else(|| "C:".into());
-        PathBuf::from(drive).join(r"\Users\Public")
+        let mut public = std::env::var_os("SystemDrive").unwrap_or_else(|| "C:".into());
+        public.push(r"\Users\Public");
+        PathBuf::from(public)
     });
     roots.push(public.join("wpilib"));
     roots.extend(env_path("USERPROFILE").map(|home| home.join("wpilib")));

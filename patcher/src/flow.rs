@@ -147,7 +147,7 @@ mod tests {
         PatchReport::new(
             Path::new("AdvantageScope beta"),
             Err(PatchError {
-                cause: PatchFailure::Io(io_failure("stage archive", "app.asar")),
+                cause: Box::new(PatchFailure::Io(io_failure("stage archive", "app.asar"))),
                 rollback,
             }),
         )
