@@ -8,6 +8,33 @@ use super::fuses::has_fuse_sentinel;
 const MAC_BINARY: &str =
     "Contents/Frameworks/Electron Framework.framework/Versions/A/Electron Framework";
 
+/// The canonical path and archive state of an AdvantageScope installation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InstallInfo {
+    pub path: PathBuf,
+    pub already_patched: bool,
+}
+
+/// Checks the installation layout and archive without modifying any files.
+///
+/// `already_patched` is true when `_app.asar` is present and `app.asar` is absent.
+pub fn validate_install(path: &Path) -> io::Result<InstallInfo> {
+    let layout = Layout::resolve(path)?;
+    let resources = layout.root.join(layout.resources);
+    let already_patched = match require_type(&resources.join("app.asar"), false) {
+        Ok(()) => false,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            require_type(&resources.join("_app.asar"), false)?;
+            true
+        }
+        Err(error) => return Err(error),
+    };
+    Ok(InstallInfo {
+        path: layout.root,
+        already_patched,
+    })
+}
+
 pub(crate) struct Layout {
     pub root: PathBuf,
     pub binary: PathBuf,
@@ -85,7 +112,13 @@ fn require_type(path: &Path, directory: bool) -> io::Result<()> {
 }
 
 fn directory_binary(root: &Path) -> io::Result<PathBuf> {
-    for name in ["AdvantageScope.exe", "advantagescope", "electron"] {
+    for name in [
+        "AdvantageScope.exe",
+        "AdvantageScope (WPILib).exe",
+        "advantagescope",
+        "advantagescope-wpilib",
+        "electron",
+    ] {
         match fs::symlink_metadata(root.join(name)) {
             Ok(_) => return Ok(name.into()),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}

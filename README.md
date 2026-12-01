@@ -94,11 +94,24 @@ Add `patcher/` as a Cargo path dependency named `aspl-patcher`. Call
 `aspl_patcher::patch(install_path)` with an existing AdvantageScope install.
 The library resolves paths inside the supplied install.
 
+`discover_installations()` scans standard application and WPILib directories on
+macOS, Windows, and Linux. `discover_in_roots(&roots)` checks custom locations. Both
+return validated installs sorted by canonical path, with aliases removed.
+`validate_install(path)` checks a selected directory or bundle directly. Its
+`already_patched` field is true when `_app.asar` exists and `app.asar` is absent.
+
+Call `check_running_policy()` before patching. It returns
+`ProcessStatus::BlockPatching` when AdvantageScope is running on Windows,
+`ProcessStatus::WarnRestart` when it is running on macOS or Linux, and
+`ProcessStatus::NotRunning` when it is closed. Use `is_advantagescope_running()`
+for a boolean process check. Both functions return an I/O error if process
+enumeration fails. These checks leave the decision to call `patch` to you.
+
 | Install | Electron binary | Resources |
 | :--- | :--- | :--- |
 | macOS `.app` | `Contents/Frameworks/Electron Framework.framework/Versions/A/Electron Framework` | `Contents/Resources` |
-| Windows directory | `AdvantageScope.exe` | `resources` |
-| Linux directory | `advantagescope`, `electron`, or a unique top-level executable with the Electron fuse sentinel | `resources` |
+| Windows directory | `AdvantageScope.exe` or `AdvantageScope (WPILib).exe` | `resources` |
+| Linux directory | `advantagescope`, `advantagescope-wpilib`, `electron`, or a unique top-level executable with the Electron fuse sentinel | `resources` |
 
 The library disables the ASAR integrity and ASAR-only loading fuses in every
 Electron V1 wire. When `app.asar` exists, it replaces `_app.asar` and any
@@ -143,4 +156,5 @@ ASPL captures `port2` for `sendToApp` when AdvantageScope transfers `port1`.
 - [ ] Custom log decoders for formats such as MCAP.
 - [ ] Driver Station plugin for FRC telemetry and joystick I/O.
 - [x] Rust patching library for macOS, Windows, and Linux.
-- [ ] Standalone patcher interface and install discovery.
+- [x] AdvantageScope install discovery and running-process detection.
+- [ ] Standalone patcher interface.
