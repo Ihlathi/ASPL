@@ -1,6 +1,6 @@
 <div align="center">
   <img src="assets/icon.png" width="112" alt="ASPL icon">
-  <h1>AdvantageScope Plugin Loader</h1>
+  <h1>AdvantageScope Plugin Loader (ASPL)</h1>
   <p>Native patcher and plugin runtime for AdvantageScope.</p>
 </div>
 
@@ -174,13 +174,3 @@ types/              TypeScript declarations for plugins
 ```
 
 List the tracked files in these directories with `git ls-files .github/workflows assets loader patcher scripts test types`.
-
-## Roadmap
-
-- [x] Main-process plugins, renderer scripts, styles, and shared plugin APIs.
-- [x] Rust patching library for macOS, Windows, and Linux.
-- [x] AdvantageScope install discovery and running-process detection.
-- [x] Native patcher and release packaging for all three platforms.
-- [x] ASPL application icons for macOS and Windows releases.
-- [ ] Custom log decoders for formats such as MCAP.
-- [ ] Driver Station plugin for FRC telemetry and joystick I/O.
