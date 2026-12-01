@@ -109,6 +109,10 @@ jobs:
     needs: [resolve-tag, build]
     runs-on: macos-latest
     steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.resolve-tag.outputs.commit }}
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           pattern: aspl-patcher-macos-slice-*
@@ -139,6 +143,17 @@ jobs:
           </plist>
           PLIST
           plutil -insert CFBundleShortVersionString -string "${TAG#v}" "$app/Contents/Info.plist"
+          if [[ -f assets/icon.png ]]; then
+            iconset="$RUNNER_TEMP/AppIcon.iconset"
+            mkdir -p "$app/Contents/Resources" "$iconset"
+            for size in 16 32 128 256 512; do
+              pixels=$((size * 2))
+              sips -z "$size" "$size" assets/icon.png --out "$iconset/icon_${size}x${size}.png"
+              sips -z "$pixels" "$pixels" assets/icon.png --out "$iconset/icon_${size}x${size}@2x.png"
+            done
+            iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
+            plutil -insert CFBundleIconFile -string AppIcon "$app/Contents/Info.plist"
+          fi
           codesign --force --deep --sign - "ASPL Patcher.app"
           ditto -c -k --keepParent "ASPL Patcher.app" aspl-patcher-macos-universal.zip
       - uses: actions/upload-artifact@v4
