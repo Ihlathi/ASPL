@@ -58,20 +58,20 @@ jobs:
         include:
           - runner: macos-latest
             target: aarch64-apple-darwin
-            asset: aspl-patcher-macos-arm64
+            asset: aspl-patcher-macos-slice-arm64
           - runner: macos-15-intel
             target: x86_64-apple-darwin
-            asset: aspl-patcher-macos-x64
+            asset: aspl-patcher-macos-slice-x64
           - runner: windows-latest
             target: x86_64-pc-windows-msvc
             asset: aspl-patcher-windows-x64.exe
             extension: .exe
           - runner: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
-            asset: aspl-patcher-linux-x64
+            asset: aspl-patcher-linux-x64.tar.gz
           - runner: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
-            asset: aspl-patcher-linux-arm64
+            asset: aspl-patcher-linux-arm64.tar.gz
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v6
@@ -88,9 +88,16 @@ jobs:
       - name: Build the patcher
         working-directory: patcher
         run: cargo +stable build --locked --release --bin aspl-patcher --target ${{ matrix.target }}
-      - name: Name the release asset
+      - name: Prepare the build artifact
         shell: bash
-        run: cp "patcher/target/${{ matrix.target }}/release/aspl-patcher${{ matrix.extension }}" "${{ matrix.asset }}"
+        run: |
+          build_dir="patcher/target/${{ matrix.target }}/release"
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            chmod +x "$build_dir/aspl-patcher"
+            tar -czf "${{ matrix.asset }}" -C "$build_dir" aspl-patcher
+          else
+            cp "$build_dir/aspl-patcher${{ matrix.extension }}" "${{ matrix.asset }}"
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.asset }}
@@ -98,8 +105,51 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  publish:
+  package-macos:
     needs: [resolve-tag, build]
+    runs-on: macos-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: aspl-patcher-macos-slice-*
+          merge-multiple: true
+      - name: Build and sign the universal app bundle
+        env:
+          TAG: ${{ needs.resolve-tag.outputs.tag }}
+        run: |
+          app="ASPL Patcher.app"
+          mkdir -p "$app/Contents/MacOS"
+          lipo -create -output "$app/Contents/MacOS/aspl-patcher" \
+            aspl-patcher-macos-slice-arm64 aspl-patcher-macos-slice-x64
+          chmod +x "$app/Contents/MacOS/aspl-patcher"
+          cat > "$app/Contents/Info.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleExecutable</key>
+            <string>aspl-patcher</string>
+            <key>CFBundleIdentifier</key>
+            <string>org.aspl.patcher</string>
+            <key>CFBundleName</key>
+            <string>ASPL Patcher</string>
+            <key>CFBundlePackageType</key>
+            <string>APPL</string>
+          </dict>
+          </plist>
+          PLIST
+          plutil -insert CFBundleShortVersionString -string "${TAG#v}" "$app/Contents/Info.plist"
+          codesign --force --deep --sign - "ASPL Patcher.app"
+          ditto -c -k --keepParent "ASPL Patcher.app" aspl-patcher-macos-universal.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aspl-patcher-macos-universal.zip
+          path: aspl-patcher-macos-universal.zip
+          if-no-files-found: error
+          overwrite: true
+
+  publish:
+    needs: [resolve-tag, build, package-macos]
     runs-on: ubuntu-latest
     concurrency:
       group: release-${{ needs.resolve-tag.outputs.tag }}
@@ -126,10 +176,16 @@ jobs:
             exit 1
           fi
           cd "$RUNNER_TEMP/release-assets"
-          gh release create "$TAG" \
-            aspl-patcher-macos-arm64 \
-            aspl-patcher-macos-x64 \
-            aspl-patcher-windows-x64.exe \
-            aspl-patcher-linux-x64 \
-            aspl-patcher-linux-arm64 \
-            --verify-tag --generate-notes --repo "$GITHUB_REPOSITORY"
+          assets=(
+            aspl-patcher-macos-universal.zip
+            aspl-patcher-windows-x64.exe
+            aspl-patcher-linux-x64.tar.gz
+            aspl-patcher-linux-arm64.tar.gz
+          )
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY"; then
+            if gh release create "$TAG" "${assets[@]}" --verify-tag --generate-notes --repo "$GITHUB_REPOSITORY"; then
+              exit 0
+            fi
+            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" || exit 1
+          fi
+          gh release upload "$TAG" "${assets[@]}" --clobber --repo "$GITHUB_REPOSITORY"

@@ -8,17 +8,20 @@ Open the [GitHub Releases page](https://github.com/Ihlathi/ASPL/releases) and do
 
 | Platform | Asset |
 | :--- | :--- |
-| macOS Apple Silicon | `aspl-patcher-macos-arm64` |
-| macOS Intel | `aspl-patcher-macos-x64` |
+| macOS (Apple Silicon and Intel) | `aspl-patcher-macos-universal.zip` |
 | Windows x64 | `aspl-patcher-windows-x64.exe` |
-| Linux x64 | `aspl-patcher-linux-x64` |
-| Linux ARM64 | `aspl-patcher-linux-arm64` |
+| Linux x64 | `aspl-patcher-linux-x64.tar.gz` |
+| Linux ARM64 | `aspl-patcher-linux-arm64.tar.gz` |
 
-On Windows, open the downloaded executable. On macOS or Linux, open a terminal in the download directory. Make the file executable with `chmod +x`, then run it. For example, on Linux x64:
+On macOS, unzip the download and open **ASPL Patcher.app**. If macOS blocks the first launch, go to **System Settings** → **Privacy & Security** and click **Open Anyway**. Confirm when prompted.
+
+On Windows, open the downloaded executable.
+
+On Linux, extract the archive for your architecture and run `./aspl-patcher` from the extraction directory. For Linux x64, run these commands in the download directory.
 
 ```bash
-chmod +x aspl-patcher-linux-x64
-./aspl-patcher-linux-x64
+tar -xzf aspl-patcher-linux-x64.tar.gz
+./aspl-patcher
 ```
 
 The Linux build targets Ubuntu 24.04. Run it in a desktop session with Zenity installed for message dialogs.
